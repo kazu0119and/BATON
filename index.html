@@ -1,0 +1,2187 @@
+<!DOCTYPE html>
+<html lang="ja" class="h-full">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Baton - Invite-Only 2D Scroll SNS</title>
+  
+  <!-- Tailwind CSS CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  
+  <style>
+    /* Hide scrollbars but keep swipe and mouse wheel scroll features active */
+    .no-scrollbar::-webkit-scrollbar {
+      display: none;
+    }
+    .no-scrollbar {
+      -ms-overflow-style: none;
+      scrollbar-width: none;
+    }
+    
+    /* Elegant CSS Animations */
+    @keyframes pulse-slow {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50% { opacity: 0.8; transform: scale(1.03); }
+    }
+    .animate-pulse-slow {
+      animation: pulse-slow 3s infinite ease-in-out;
+    }
+    
+    @keyframes float {
+      0%, 100% { transform: translateY(0); }
+      50% { transform: translateY(-8px); }
+    }
+    .animate-float {
+      animation: float 4s infinite ease-in-out;
+    }
+
+    /* Prevent rubber banding on mobile safari */
+    html, body {
+      position: fixed;
+      overflow: hidden;
+      width: 100%;
+      height: 100%;
+    }
+  </style>
+</head>
+<body class="h-full bg-slate-950 text-slate-100 antialiased select-none">
+
+  <!-- ============================================================================
+      VUE APPLICATION ENTRY POINT
+      ============================================================================ -->
+  <div id="app" class="h-full w-full relative flex flex-col overflow-hidden">
+    
+    <!-- ============================================================================
+        TOP TOAST NOTIFICATION BANNER
+        ============================================================================ -->
+    <transition enter-active-class="transition duration-300 ease-out"
+                enter-from-class="transform -translate-y-10 opacity-0"
+                enter-to-class="transform translate-y-0 opacity-100"
+                leave-active-class="transition duration-200 ease-in"
+                leave-from-class="transform translate-y-0 opacity-100"
+                leave-to-class="transform -translate-y-10 opacity-0">
+      <div v-if="notification" class="absolute top-4 left-1/2 transform -translate-x-1/2 z-50 px-6 py-3 bg-indigo-600/95 backdrop-blur-md text-white font-medium text-sm rounded-full shadow-lg shadow-indigo-500/20 border border-indigo-400/30 flex items-center gap-2">
+        <svg class="w-4 h-4 text-indigo-200 animate-spin" fill="none" viewBox="0 0 24 24">
+          <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+          <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+        </svg>
+        <span>{{ notification }}</span>
+      </div>
+    </transition>
+
+    <!-- ============================================================================
+        UNAUTHENTICATED LOGIN / SIGNUP SCREEN
+        ============================================================================ -->
+    <div v-if="!user" class="w-full h-full flex flex-col justify-center items-center px-6 relative overflow-hidden bg-[radial-gradient(ellipse_at_top,_var(--tw-gradient-stops))] from-indigo-950 via-slate-950 to-black">
+      
+      <!-- Decorative Background Orbs -->
+      <div class="absolute top-[-10%] left-[-10%] w-[60%] h-[60%] bg-indigo-500/10 blur-[130px] rounded-full pointer-events-none"></div>
+      <div class="absolute bottom-[-10%] right-[-10%] w-[60%] h-[60%] bg-pink-500/10 blur-[130px] rounded-full pointer-events-none"></div>
+
+      <!-- App Header and Intro -->
+      <div class="flex flex-col items-center mb-8 z-10 text-center">
+        <div class="w-16 h-16 bg-gradient-to-tr from-indigo-500 via-purple-500 to-pink-500 rounded-2xl flex items-center justify-center shadow-xl shadow-indigo-500/20 mb-3 border border-indigo-400/20 animate-float">
+          <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2.5" stroke="currentColor" class="w-9 h-9 text-white">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M19.5 12c0-1.232-.046-2.453-.138-3.662a4.006 4.006 0 00-3.7-3.7 48.656 48.656 0 00-7.324 0 4.006 4.006 0 00-3.7 3.7C4.547 9.547 4.5 10.768 4.5 12s.047 2.453.138 3.662a4.006 4.006 0 003.7 3.7 48.656 48.656 0 007.324 0 4.006 4.006 0 003.7-3.7c.092-1.209.138-2.43.138-3.662z" />
+            <path stroke-linecap="round" stroke-linejoin="round" d="M9 10.5l6 3-6 3v-6z" />
+          </svg>
+        </div>
+        <h1 class="text-4xl font-black tracking-wider bg-clip-text text-transparent bg-gradient-to-r from-indigo-200 via-purple-300 to-pink-200">
+          Baton
+        </h1>
+        <p class="text-xs text-indigo-300/60 tracking-widest uppercase mt-1">Invite-Only Media Social Network</p>
+        <p class="text-sm text-slate-300/80 mt-2 max-w-sm leading-relaxed">招待されたコミュニティだけで、写真や動画のバトンを安全に繋ごう</p>
+      </div>
+
+      <!-- Auth Form Box -->
+      <div class="w-full max-w-md bg-white/5 backdrop-blur-xl border border-white/10 rounded-3xl p-8 shadow-2xl z-10">
+        <div class="flex rounded-full bg-slate-900/60 p-1 mb-6 border border-white/5">
+          <button 
+            type="button"
+            class="flex-1 py-2 text-center text-sm font-semibold rounded-full transition-all duration-300"
+            :class="!isSignUp ? 'bg-indigo-600 text-white shadow-lg' : 'text-slate-400 hover:text-white'"
+            @click="isSignUp = false; authError = null"
+          >
+            ログイン
+          </button>
+          <button 
+            type="button"
+            class="flex-1 py-2 text-center text-sm font-semibold rounded-full transition-all duration-300"
+            :class="isSignUp ? 'bg-indigo-600 text-white shadow-lg' : 'text-slate-400 hover:text-white'"
+            @click="isSignUp = true; authError = null"
+          >
+            新規作成
+          </button>
+        </div>
+
+        <!-- Authentication Error Alert -->
+        <div v-if="authError" class="mb-4 p-3 bg-rose-500/15 border border-rose-500/30 rounded-xl text-xs text-rose-300 flex items-center gap-2">
+          <svg class="w-4 h-4 text-rose-400 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
+          </svg>
+          <span>{{ authError }}</span>
+        </div>
+
+        <form @submit.prevent="handleAuthSubmit" class="space-y-4">
+          <div v-if="isSignUp">
+            <label class="block text-xs font-semibold text-slate-400 mb-1 tracking-wider uppercase">ユーザー名</label>
+            <input 
+              type="text" 
+              required
+              placeholder="例: たろう"
+              v-model="loginName"
+              class="w-full bg-slate-900/80 border border-white/10 rounded-xl px-4 py-3 text-sm text-white focus:outline-none focus:border-indigo-500 transition-colors"
+            />
+          </div>
+
+          <div>
+            <label class="block text-xs font-semibold text-slate-400 mb-1 tracking-wider uppercase">メールアドレス</label>
+            <input 
+              type="email" 
+              required
+              placeholder="name@example.com"
+              v-model="loginEmail"
+              class="w-full bg-slate-900/80 border border-white/10 rounded-xl px-4 py-3 text-sm text-white focus:outline-none focus:border-indigo-500 transition-colors"
+            />
+          </div>
+
+          <div>
+            <label class="block text-xs font-semibold text-slate-400 mb-1 tracking-wider uppercase">パスワード</label>
+            <input 
+              type="password" 
+              required
+              placeholder="••••••••"
+              v-model="loginPassword"
+              class="w-full bg-slate-900/80 border border-white/10 rounded-xl px-4 py-3 text-sm text-white focus:outline-none focus:border-indigo-500 transition-colors"
+            />
+          </div>
+
+          <button 
+            type="submit"
+            class="w-full py-3.5 mt-2 bg-gradient-to-r from-indigo-500 to-purple-600 hover:from-indigo-600 hover:to-purple-700 text-white rounded-xl font-semibold text-sm transition-all shadow-lg active:scale-95 flex justify-center items-center gap-2"
+          >
+            <span>{{ isSignUp ? 'アカウントを作成' : '安全にログイン' }}</span>
+          </button>
+        </form>
+
+        <div class="relative my-6 text-center">
+          <span class="absolute inset-x-0 top-1/2 h-px bg-white/10"></span>
+          <span class="relative bg-slate-950 px-4 text-xs text-slate-400 uppercase tracking-widest">または</span>
+        </div>
+
+        <button 
+          type="button"
+          @click="handleMockGoogleSignIn"
+          class="w-full py-3 bg-white/5 hover:bg-white/10 border border-white/10 text-white rounded-xl font-medium text-sm transition-all active:scale-95 flex items-center justify-center gap-3"
+        >
+          <svg class="w-5 h-5" viewBox="0 0 24 24">
+            <path fill="#EA4335" d="M12.24 10.285V14.4h6.887c-.275 1.565-1.88 4.604-6.887 4.604-4.33 0-7.859-3.579-7.859-8s3.53-8 7.859-8c2.46 0 4.105 1.025 5.047 1.926l3.227-3.104C18.281 1.91 15.536 1 12.24 1 5.48 1 0 6.48 0 13.2s5.48 12.2 12.24 12.2c7.055 0 11.748-4.964 11.748-11.936 0-.802-.086-1.416-.188-2.179H12.24z"/>
+          </svg>
+          Googleアカウントでスピードログイン
+        </button>
+      </div>
+
+      <p class="mt-8 text-xs text-indigo-400 font-semibold flex items-center gap-1.5">
+        <span class="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse"></span>
+        LocalStorage データベースセッション稼働中
+      </p>
+    </div>
+
+    <!-- ============================================================================
+        AUTHENTICATED APPLICATION SCREEN
+        ============================================================================ -->
+    <div v-else class="w-full h-full flex flex-col relative overflow-hidden bg-slate-950">
+
+      <!-- APP NAV BAR HEADER -->
+      <header class="absolute top-0 inset-x-0 h-16 bg-gradient-to-b from-black/85 via-black/40 to-transparent z-30 flex items-center justify-between px-4 pointer-events-none">
+        
+        <!-- Branding Logo -->
+        <div class="flex items-center gap-2 pointer-events-auto">
+          <div class="w-9 h-9 bg-gradient-to-tr from-indigo-500 via-purple-500 to-pink-500 rounded-xl flex items-center justify-center shadow-lg border border-indigo-400/20">
+            <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2.5" stroke="currentColor" class="w-5 h-5 text-white">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M19.5 12c0-1.232-.046-2.453-.138-3.662a4.006 4.006 0 00-3.7-3.7 48.656 48.656 0 00-7.324 0 4.006 4.006 0 00-3.7 3.7C4.547 9.547 4.5 10.768 4.5 12s.047 2.453.138 3.662a4.006 4.006 0 003.7 3.7 48.656 48.656 0 007.324 0 4.006 4.006 0 003.7-3.7c.092-1.209.138-2.43.138-3.662z" />
+            </svg>
+          </div>
+          <span class="font-extrabold tracking-wide text-lg text-white">Baton</span>
+        </div>
+
+        <!-- Global Streak Stats Profile Badges -->
+        <div class="flex items-center gap-2 pointer-events-auto">
+          
+          <!-- STREAK TRACKER BADGE -->
+          <div 
+            @click="showStreakToast"
+            class="flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-bold border transition-all cursor-pointer backdrop-blur-md"
+            :class="hasPostedAnywhereToday 
+              ? 'bg-gradient-to-r from-orange-500/25 to-red-500/25 border-orange-500/40 text-orange-400 shadow-md animate-pulse scale-105' 
+              : 'bg-black/50 border-white/10 text-slate-400 hover:text-slate-300'"
+          >
+            <span class="text-base" :class="hasPostedAnywhereToday ? 'drop-shadow-[0_0_8px_rgba(249,115,22,0.6)]' : 'filter grayscale opacity-60'">
+              🔥
+            </span>
+            <span class="tracking-wider">{{ userStreak.currentStreak }} 日連続</span>
+          </div>
+
+          <!-- User profile photo avatar -->
+          <button 
+            type="button"
+            @click="isProfileOpen = true"
+            class="w-10 h-10 rounded-full overflow-hidden border-2 border-indigo-400 hover:border-pink-400 transition-colors shadow-md focus:outline-none"
+          >
+            <img 
+              :src="user.photoURL" 
+              alt="My Profile" 
+              class="w-full h-full object-cover"
+            />
+          </button>
+        </div>
+      </header>
+
+      <!-- ============================================================================
+          MAIN NAVIGATION VIEWPORT CONDITIONAL CONTAINER
+          ============================================================================ -->
+      <div class="w-full h-full pb-16 relative">
+        
+        <!-- TAB 1: FEED SCREEN -->
+        <div v-show="activeTab === 'feed'" class="w-full h-full relative">
+          
+          <!-- STATE A: NO COMMUNITIES JOINED -->
+          <div v-if="joinedCommunities.length === 0" class="w-full h-full flex flex-col justify-center items-center px-6 text-center bg-slate-950">
+            <div class="max-w-md space-y-6">
+              <div class="w-24 h-24 bg-gradient-to-tr from-indigo-500/20 to-purple-500/20 border border-indigo-500/30 rounded-full mx-auto flex items-center justify-center animate-float shadow-xl">
+                <span class="text-5xl">🔑</span>
+              </div>
+              <div class="space-y-2">
+                <h2 class="text-2xl font-extrabold text-white">招待制コミュニティに参加しよう</h2>
+                <p class="text-sm text-slate-400 leading-relaxed">
+                  Batonは完全招待制のSNSです。招待コードを入力して参加するか、自分で新規にコミュニティを作成しましょう。
+                </p>
+              </div>
+
+              <!-- Fast invite code box -->
+              <div class="bg-slate-900 border border-white/10 rounded-2xl p-4 flex gap-2">
+                <input 
+                  type="text" 
+                  placeholder="招待コード（例: PIANO7）" 
+                  v-model="quickInviteCode"
+                  class="flex-1 bg-slate-950 border border-white/10 rounded-xl px-4 py-2.5 text-sm uppercase text-white focus:outline-none focus:border-indigo-500"
+                />
+                <button 
+                  @click="submitQuickInvite"
+                  class="bg-indigo-600 hover:bg-indigo-500 px-4 rounded-xl text-xs font-bold transition-all active:scale-95"
+                >
+                  参加
+                </button>
+              </div>
+
+              <div class="flex items-center justify-center gap-1.5 text-xs text-indigo-400 font-semibold">
+                <span>💡 お試し用招待コード:</span>
+                <span @click="quickInviteCode = 'PIANO7'" class="underline cursor-pointer font-bold">PIANO7</span> (ピアノ)
+                <span>/</span>
+                <span @click="quickInviteCode = 'COFFEE3'" class="underline cursor-pointer font-bold">COFFEE3</span> (珈琲)
+              </div>
+
+              <button
+                type="button"
+                @click="activeTab = 'settings'"
+                class="w-full py-3.5 bg-gradient-to-r from-indigo-500 via-purple-600 to-pink-500 text-white rounded-2xl font-bold text-sm transition-all shadow-xl active:scale-95"
+              >
+                🛠️ 自分で新しい招待グループを作る
+              </button>
+            </div>
+          </div>
+
+          <!-- STATE B: COMMUNITIES JOINED - LOAD 2D FEED -->
+          <main 
+            v-else
+            ref="verticalContainer"
+            @scroll="handleVerticalScroll"
+            class="w-full h-full overflow-y-scroll snap-y snap-mandatory bg-black scroll-smooth no-scrollbar"
+          >
+            <section 
+              v-for="(category, cIdx) in joinedCommunities" 
+              :key="category.id"
+              class="w-full h-full snap-start snap-always relative bg-slate-900 flex-shrink-0"
+            >
+              
+              <!-- Horizontal scroll wrapper -->
+              <div 
+                :ref="el => { if (el) horizontalRefs[category.id] = el }"
+                @scroll="handleHorizontalScroll(category.id, $event)"
+                class="w-full h-full overflow-x-scroll snap-x snap-mandatory flex no-scrollbar"
+              >
+                
+                <!-- Inner State 1: No post uploaded in this community yet -->
+                <div 
+                  v-if="getCategoryPosts(category.id).length === 0"
+                  class="w-full h-full shrink-0 snap-center bg-slate-950 flex flex-col justify-center items-center p-8 text-center"
+                >
+                  <div class="max-w-md w-full space-y-6">
+                    <div class="w-24 h-24 bg-gradient-to-tr from-indigo-500/10 via-purple-500/10 to-pink-500/10 border border-white/10 rounded-full mx-auto flex items-center justify-center animate-float">
+                      <span class="text-5xl">📷</span>
+                    </div>
+                    <div class="space-y-2">
+                      <span class="inline-block px-3 py-1 text-xs font-semibold rounded-full bg-indigo-500/20 text-indigo-300 border border-indigo-400/30">
+                        {{ category.name }}
+                      </span>
+                      <h3 class="text-xl font-bold text-white mt-2">このコミュニティはまだ空っぽです</h3>
+                      <p class="text-sm text-slate-400 leading-relaxed">
+                        {{ category.desc }}<br>
+                        あなたが最初のバトンを写真や動画で繋ぎましょう！
+                      </p>
+                    </div>
+
+                    <!-- Invite code badge in feed -->
+                    <div class="bg-white/5 border border-white/10 p-3 rounded-xl flex items-center justify-between text-xs text-slate-300">
+                      <span>招待コード: <strong class="text-indigo-400">{{ category.inviteCode }}</strong></span>
+                      <button @click="copyCode(category.inviteCode)" class="text-indigo-300 hover:text-white font-bold underline">
+                        コピー
+                      </button>
+                    </div>
+
+                    <button
+                      type="button"
+                      @click="triggerUploadForCommunity(category.id)"
+                      class="w-full py-4 bg-gradient-to-r from-indigo-500 to-purple-600 text-white rounded-2xl font-bold text-sm transition-all shadow-xl active:scale-95"
+                    >
+                      🚀 写真・動画を投稿する
+                    </button>
+                  </div>
+                </div>
+
+                <!-- Inner State 2: Display slides loop -->
+                <div 
+                  v-else
+                  v-for="(post, pIdx) in getCategoryPosts(category.id)" 
+                  :key="post.id"
+                  class="w-full h-full shrink-0 snap-center relative overflow-hidden flex items-center justify-center bg-black"
+                >
+                  
+                  <!-- Lock screen display when not posted today yet -->
+                  <div 
+                    v-if="pIdx > 0 && !hasPostedStatus[category.id]"
+                    class="absolute inset-0 z-10 flex flex-col items-center justify-center px-6 bg-slate-950/95 backdrop-blur-xl"
+                  >
+                    <div class="max-w-md w-full text-center space-y-6">
+                      <div class="w-24 h-24 bg-gradient-to-tr from-pink-500/20 to-rose-500/20 border border-pink-500/40 rounded-3xl mx-auto flex items-center justify-center shadow-2xl animate-float">
+                        <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" class="w-12 h-12 text-rose-400">
+                          <path stroke-linecap="round" stroke-linejoin="round" d="M16.5 10.5V6.75a4.5 4.5 0 10-9 0v3.75m-.75 11.25h10.5a2.25 2.25 0 002.25-2.25v-6.75a2.25 2.25 0 00-2.25-2.25H6.75a2.25 2.25 0 00-2.25 2.25v6.75a2.25 2.25 0 002.25 2.25z" />
+                        </svg>
+                      </div>
+                      
+                      <div class="space-y-2">
+                        <h3 class="text-2xl font-black text-white">今日のバトンが届いています</h3>
+                        <p class="text-slate-300 text-sm leading-relaxed">
+                          {{ category.name }} であなたの「今日のバトン」を投稿すると、みんなが繋いだ楽しいバトンメディアをすべてアンロックして見られるようになります！
+                        </p>
+                      </div>
+
+                      <div class="p-4 bg-white/5 border border-white/10 rounded-2xl flex items-center justify-between text-left text-xs text-slate-400">
+                        <div class="flex items-center gap-3">
+                          <span>🔥</span>
+                          <span>現在の連続投稿：<strong>{{ userStreak.currentStreak }}日連続</strong></span>
+                        </div>
+                        <span class="text-orange-400 text-[10px] bg-orange-500/10 px-2 py-0.5 rounded border border-orange-500/20 font-bold">未クリア</span>
+                      </div>
+
+                      <button
+                        type="button"
+                        @click="triggerUploadForCommunity(category.id)"
+                        class="w-full py-4 bg-gradient-to-r from-pink-500 via-purple-600 to-indigo-600 text-white rounded-2xl font-bold text-sm transition-all shadow-xl active:scale-95"
+                      >
+                        🚀 写真・動画を投稿してアンロック
+                      </button>
+
+                      <button
+                        type="button"
+                        @click="scrollToSlide(category.id, 0)"
+                        class="text-xs text-slate-400 hover:text-white underline block mx-auto"
+                      >
+                        最初の投稿に戻る
+                      </button>
+                    </div>
+                  </div>
+
+                  <!-- MEDIA GRAPHIC SWITCHBOARD (Image vs Video) -->
+                  <div class="w-full h-full relative flex items-center justify-center bg-slate-950">
+                    <img 
+                      v-if="post.type === 'image'"
+                      :src="post.url"
+                      alt="Baton post"
+                      class="w-full h-full object-cover select-none pointer-events-none"
+                    />
+                    <video 
+                      v-else-if="post.type === 'video'"
+                      :src="post.url"
+                      loop
+                      muted
+                      playsinline
+                      autoplay
+                      class="w-full h-full object-cover select-none"
+                    ></video>
+                  </div>
+
+                  <!-- Subtle dark layer overlay -->
+                  <div class="absolute inset-0 bg-gradient-to-t from-black/85 via-black/10 to-black/30 pointer-events-none"></div>
+
+                  <!-- ============================================================================
+                      RIGHT BAR BUTTON CONTROLS (LIKE, CHAT, SHARE)
+                      ============================================================================ -->
+                  <div class="absolute right-4 bottom-20 flex flex-col gap-5 items-center z-20">
+                    
+                    <!-- Creator profile indicator -->
+                    <button 
+                      type="button"
+                      @click="openUserProfile(post)"
+                      class="flex flex-col items-center select-none"
+                    >
+                      <div class="w-12 h-12 rounded-full border-2 border-indigo-500 overflow-hidden shadow-lg shadow-indigo-500/10 transform hover:scale-105 active:scale-95 transition-transform">
+                        <img :src="post.userAvatar" alt="アバタ" class="w-full h-full object-cover" />
+                      </div>
+                    </button>
+
+                    <!-- Like button trigger -->
+                    <button 
+                      type="button"
+                      @click="toggleLike(post)"
+                      class="flex flex-col items-center gap-1 focus:outline-none"
+                    >
+                      <div class="w-12 h-12 rounded-full flex items-center justify-center backdrop-blur-md transition-all active:scale-90"
+                           :class="likedPosts[post.id] ? 'bg-rose-500/80 text-white scale-110 shadow-lg' : 'bg-black/50 text-slate-200 hover:bg-black/60'">
+                        <svg xmlns="http://www.w3.org/2000/svg" :fill="likedPosts[post.id] ? 'currentColor' : 'none'" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" class="w-6 h-6">
+                          <path stroke-linecap="round" stroke-linejoin="round" d="M21 8.25c0-2.485-2.099-4.5-4.688-4.5-1.935 0-3.597 1.126-4.312 2.733-.715-1.607-2.377-2.733-4.313-2.733C5.1 3.75 3 5.765 3 8.25c0 7.22 9 12 9 12s9-4.78 9-12z" />
+                        </svg>
+                      </div>
+                      <span class="text-xs font-bold text-slate-300 drop-shadow-md">{{ post.likes }}</span>
+                    </button>
+
+                    <!-- Direct post comment drawer activator -->
+                    <button 
+                      type="button"
+                      @click="openComments(post.id)"
+                      class="flex flex-col items-center gap-1 focus:outline-none"
+                    >
+                      <div class="w-12 h-12 rounded-full bg-black/50 hover:bg-black/60 backdrop-blur-md text-slate-200 flex items-center justify-center transition-all active:scale-90">
+                        <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" class="w-6 h-6">
+                          <path stroke-linecap="round" stroke-linejoin="round" d="M8.625 12a.375.375 0 11-.75 0 .375.375 0 01.75 0zm0 0H8.25m4.125 0a.375.375 0 11-.75 0 .375.375 0 01.75 0zm0 0H12m4.125 0a.375.375 0 11-.75 0 .375.375 0 01.75 0zm0 0h-.375M21 12c0 4.556-4.03 8.25-9 8.25a9.764 9.764 0 01-2.555-.337A5.972 5.972 0 015.41 20.97a.75.75 0 01-1.074-.765 5.99 5.99 0 011.523-3.678C3.304 15.045 3 13.57 3 12c0-4.556 4.03-8.25 9-8.25s9 3.694 9 8.25z" />
+                        </svg>
+                      </div>
+                      <span class="text-xs font-bold text-slate-300 drop-shadow-md">
+                        {{ (chats[post.id] || []).length }}
+                      </span>
+                    </button>
+
+                    <!-- Link share trigger -->
+                    <button 
+                      type="button"
+                      @click="copyBatonLink"
+                      class="w-12 h-12 rounded-full bg-black/50 hover:bg-black/60 backdrop-blur-md text-slate-200 flex items-center justify-center transition-all active:scale-90"
+                    >
+                      <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" class="w-6 h-6">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M7.217 10.907a2.25 2.25 0 100 2.186m0-2.186l5.302-3.111m0 8.418l-5.302-3.111m0 0a2.25 2.25 0 102.25 2.25M12 9a2.25 2.25 0 100-4.5 2.25 2.25 0 000 4.5z" />
+                      </svg>
+                    </button>
+                  </div>
+
+                  <!-- CAPTION & DETAILS DISPLAY OVERLAY -->
+                  <div class="absolute left-4 bottom-4 right-20 z-20 pointer-events-none">
+                    <div class="space-y-2 max-w-lg pointer-events-auto">
+                      
+                      <!-- Community identification label -->
+                      <div class="inline-flex items-center gap-1.5 bg-indigo-500/20 border border-indigo-400/40 px-3 py-1 rounded-full text-indigo-200 text-xs font-semibold backdrop-blur-sm">
+                        <span class="w-2 h-2 rounded-full bg-indigo-400 animate-pulse"></span>
+                        {{ category.name }}
+                      </div>
+
+                      <div class="text-white drop-shadow-md flex items-center gap-2">
+                        <span class="font-extrabold text-base hover:underline cursor-pointer" @click="openUserProfile(post)">@{{ post.userName }}</span>
+                        <span class="text-[9px] bg-white/20 px-2 py-0.5 rounded text-white/90 font-bold uppercase tracking-wider">
+                          {{ post.type === 'video' ? '🎬 VIDEO' : '🖼️ PHOTO' }}
+                        </span>
+                      </div>
+
+                      <p class="text-slate-200 text-sm font-medium drop-shadow-md line-clamp-3">
+                        {{ post.caption }}
+                      </p>
+                    </div>
+                  </div>
+
+                  <!-- Dot indices indicator inside feed -->
+                  <div class="absolute bottom-2 left-1/2 transform -translate-x-1/2 flex gap-1.5 z-20">
+                    <button
+                      v-for="(_, dotIdx) in getCategoryPosts(category.id)"
+                      :key="dotIdx"
+                      @click="scrollToSlide(category.id, dotIdx)"
+                      class="w-1.5 h-1.5 rounded-full transition-all"
+                      :class="dotIdx === currentPostIdx ? 'bg-indigo-400 w-3.5' : 'bg-white/30'"
+                    ></button>
+                  </div>
+
+                </div>
+              </div>
+            </section>
+          </main>
+        </div>
+
+        <!-- TAB 2: CHAT HUB (BATON TALKS & PERSONAL DIRECT MESSAGES) -->
+        <div v-show="activeTab === 'chat'" class="w-full h-full bg-slate-950 flex flex-col pt-16">
+          <div class="flex-1 flex flex-col p-4 max-w-2xl mx-auto w-full overflow-hidden">
+            
+            <!-- Chat Type Selector tabs -->
+            <div class="flex rounded-full bg-slate-900 p-1 mb-4 border border-white/5">
+              <button 
+                type="button" 
+                @click="chatSubTab = 'baton'"
+                class="flex-1 py-2 text-center text-xs font-bold rounded-full transition-all flex items-center justify-center gap-2"
+                :class="chatSubTab === 'baton' ? 'bg-indigo-600 text-white' : 'text-slate-400'"
+              >
+                <span>🎥 バトンチャット</span>
+                <span class="text-[10px] bg-slate-800 text-slate-300 px-1.5 py-0.5 rounded-full">
+                  {{ activeBatonCount }}
+                </span>
+              </button>
+              <button 
+                type="button" 
+                @click="chatSubTab = 'direct'"
+                class="flex-1 py-2 text-center text-xs font-bold rounded-full transition-all flex items-center justify-center gap-2"
+                :class="chatSubTab === 'direct' ? 'bg-indigo-600 text-white' : 'text-slate-400'"
+              >
+                <span>💬 個人チャット (DM)</span>
+                <span class="text-[10px] bg-indigo-500/30 text-indigo-300 px-1.5 py-0.5 rounded-full" v-if="directMessages.length > 0">
+                  {{ directMessages.length }}
+                </span>
+              </button>
+            </div>
+
+            <!-- SUB-TAB A: BATON PUBLIC CHATS -->
+            <div v-if="chatSubTab === 'baton'" class="flex-1 flex flex-col overflow-hidden bg-slate-900/60 border border-white/10 rounded-3xl p-4">
+              <div v-if="!currentViewingPost" class="flex-1 flex flex-col justify-center items-center text-center p-8 space-y-4">
+                <span class="text-5xl animate-float">📬</span>
+                <div class="space-y-1">
+                  <h3 class="text-lg font-bold text-slate-300">表示中のコンテンツがありません</h3>
+                  <p class="text-xs text-slate-500 max-w-sm">
+                    フィードタブで写真・動画が表示されている場合、その投稿に紐付いた会話ルームが自動同期されます。まずはフィードをご覧ください！
+                  </p>
+                </div>
+                <button @click="activeTab = 'feed'" class="px-5 py-2.5 bg-indigo-600 rounded-xl text-xs font-bold hover:bg-indigo-500 transition-colors">
+                  フィードに戻る
+                </button>
+              </div>
+
+              <!-- Stream messages container -->
+              <div v-else class="flex-1 flex flex-col h-full overflow-hidden">
+                <div class="pb-3 border-b border-white/10 flex items-center justify-between mb-4">
+                  <div class="flex items-center gap-3">
+                    <span class="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse"></span>
+                    <span class="font-bold text-xs text-slate-200">@{{ currentViewingPost.userName }} の投稿への返信</span>
+                  </div>
+                  <span class="text-[9px] bg-indigo-500/20 text-indigo-300 px-2 py-0.5 rounded font-bold uppercase">
+                    {{ currentViewingPost.type }}
+                  </span>
+                </div>
+
+                <div class="flex-1 overflow-y-auto space-y-3 pr-2 no-scrollbar">
+                  <div v-if="(!chats[currentViewingPost.id] || chats[currentViewingPost.id].length === 0)" class="h-full flex flex-col justify-center items-center text-slate-500 text-center text-xs py-12">
+                    <span>💬</span>
+                    <p class="font-semibold mt-1">メッセージはまだありません</p>
+                    <p class="text-[10px] opacity-70 mt-0.5">最初のバトントークを書き込んでみよう！</p>
+                  </div>
+
+                  <div 
+                    v-else
+                    v-for="(msg, mIdx) in chats[currentViewingPost.id]" 
+                    :key="mIdx"
+                    class="flex animate-fade-in"
+                    :class="msg.userName === user.displayName ? 'justify-end' : 'justify-start'"
+                  >
+                    <div 
+                      class="max-w-[85%] rounded-2xl p-3 text-sm"
+                      :class="msg.userName === user.displayName ? 'bg-indigo-600 text-white rounded-br-none' : 'bg-slate-800 text-slate-200 rounded-bl-none border border-slate-700'"
+                    >
+                      <div v-if="msg.userName !== user.displayName" class="text-[10px] font-bold text-indigo-400 mb-1">
+                        @{{ msg.userName }}
+                      </div>
+                      <p class="break-all leading-relaxed">{{ msg.message }}</p>
+                      <span class="block text-[8px] text-right mt-1 opacity-50">
+                        {{ formatTime(msg.createdAt) }}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+
+                <form @submit.prevent="sendCommentInTab" class="pt-4 mt-auto border-t border-white/5 flex gap-2">
+                  <input
+                    type="text"
+                    required
+                    placeholder="ここにメッセージを入力..."
+                    v-model="chatMessageInput"
+                    class="flex-1 bg-slate-950 border border-white/10 rounded-xl px-4 py-3 text-sm text-white focus:outline-none focus:border-indigo-500 transition-colors"
+                  />
+                  <button
+                    type="submit"
+                    class="bg-indigo-600 hover:bg-indigo-500 text-white px-5 rounded-xl font-bold text-sm transition-all active:scale-95"
+                  >
+                    送信
+                  </button>
+                </form>
+              </div>
+            </div>
+
+            <!-- SUB-TAB B: PERSONAL DIRECT MESSAGES (DM) -->
+            <div v-if="chatSubTab === 'direct'" class="flex-1 flex flex-col overflow-hidden bg-slate-900/60 border border-white/10 rounded-3xl p-4">
+              
+              <!-- DM list view -->
+              <div class="flex-1 overflow-y-auto space-y-2 pr-1 no-scrollbar">
+                
+                <div class="mb-4">
+                  <h4 class="text-xs font-bold text-indigo-400 tracking-wider uppercase mb-2">新しいチャットを始める</h4>
+                  <div class="grid grid-cols-2 gap-2">
+                    <button 
+                      v-for="npc in npcUsers" 
+                      :key="npc.uid"
+                      @click="startDmWithNpc(npc)"
+                      class="flex items-center gap-2 bg-slate-950 hover:bg-slate-800 border border-white/5 p-2 rounded-xl text-left text-xs transition-colors"
+                    >
+                      <img :src="npc.photoURL" class="w-8 h-8 rounded-full border border-indigo-400" />
+                      <div>
+                        <p class="font-bold text-white">@{{ npc.displayName }}</p>
+                        <p class="text-[9px] text-slate-400">メッセージ送信</p>
+                      </div>
+                    </button>
+                  </div>
+                </div>
+
+                <div class="border-t border-white/10 pt-4">
+                  <h4 class="text-xs font-bold text-slate-400 tracking-wider uppercase mb-2">進行中のチャットスレッド</h4>
+                  
+                  <div v-if="directMessages.length === 0" class="h-32 flex flex-col justify-center items-center text-center text-xs text-slate-500">
+                    <span class="text-2xl mb-1">💬</span>
+                    <p>DM履歴がありません</p>
+                    <p class="text-[10px] opacity-70">上のユーザーをタップして直接会話しましょう</p>
+                  </div>
+
+                  <div 
+                    v-else
+                    v-for="room in directMessages" 
+                    :key="room.id"
+                    @click="openDmRoom(room)"
+                    class="flex items-center justify-between p-3 bg-slate-950 hover:bg-slate-800 border border-white/5 rounded-2xl cursor-pointer transition-colors"
+                  >
+                    <div class="flex items-center gap-3">
+                      <img :src="getDmPartner(room).photoURL" class="w-10 h-10 rounded-full border border-white/10" />
+                      <div>
+                        <p class="font-bold text-sm text-white">@{{ getDmPartner(room).displayName }}</p>
+                        <p class="text-xs text-slate-400 truncate max-w-[150px] sm:max-w-[240px]">
+                          {{ room.messages[room.messages.length - 1]?.message || '会話を開始しました' }}
+                        </p>
+                      </div>
+                    </div>
+                    <span class="text-[9px] text-slate-500">
+                      {{ formatTime(room.messages[room.messages.length - 1]?.createdAt) }}
+                    </span>
+                  </div>
+                </div>
+
+              </div>
+
+            </div>
+
+          </div>
+        </div>
+
+        <!-- TAB 3: UNIVERSAL POST (IMAGE & VIDEO COMPATIBLE) -->
+        <div v-show="activeTab === 'post'" class="w-full h-full bg-slate-950 flex flex-col pt-16 overflow-y-auto">
+          <div class="p-6 max-w-md mx-auto w-full space-y-6">
+            
+            <div class="text-center space-y-1">
+              <h2 class="text-2xl font-black text-white">バトンを繋ぐ</h2>
+              <p class="text-xs text-slate-400">作成、または参加している招待グループへポストしましょう</p>
+            </div>
+
+            <!-- Upload Card Form -->
+            <div class="bg-slate-900 border border-white/10 rounded-3xl p-6 space-y-4 shadow-xl">
+              
+              <!-- Selected Media Preview -->
+              <div class="w-full aspect-video bg-slate-950 rounded-2xl overflow-hidden border border-white/5 flex items-center justify-center relative group">
+                
+                <div v-if="!uploadPreview" class="text-center p-4">
+                  <span class="text-4xl block mb-2 animate-float">📂</span>
+                  <p class="text-xs text-slate-400 font-semibold">写真・動画ファイルを選択してください</p>
+                  <p class="text-[10px] text-slate-500 mt-1">対応: jpg, png, mp4, movなど</p>
+                </div>
+
+                <div v-else class="w-full h-full relative">
+                  <!-- Media rendering checker inside preview -->
+                  <img 
+                    v-if="uploadPreviewType === 'image'" 
+                    :src="uploadPreview" 
+                    class="w-full h-full object-cover" 
+                  />
+                  <video 
+                    v-else-if="uploadPreviewType === 'video'" 
+                    :src="uploadPreview" 
+                    autoplay 
+                    muted 
+                    loop 
+                    class="w-full h-full object-cover"
+                  ></video>
+
+                  <!-- Remove preview badge button -->
+                  <button 
+                    type="button"
+                    @click="clearUploadPreview"
+                    class="absolute top-2 right-2 bg-red-600/80 hover:bg-red-600 p-2 rounded-full text-white shadow-lg backdrop-blur-sm transition-colors"
+                  >
+                    <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                      <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M6 18L18 6M6 6l12 12" />
+                    </svg>
+                  </button>
+                </div>
+
+              </div>
+
+              <!-- Trigger Select File Button -->
+              <div class="flex gap-2">
+                <button 
+                  type="button"
+                  @click="triggerUploadSelector('image')"
+                  class="flex-1 py-3 bg-white/5 hover:bg-white/10 border border-white/10 text-white rounded-xl text-xs font-bold transition-all active:scale-95 flex items-center justify-center gap-2"
+                >
+                  <span>🖼️ 写真を選ぶ</span>
+                </button>
+                <button 
+                  type="button"
+                  @click="triggerUploadSelector('video')"
+                  class="flex-1 py-3 bg-white/5 hover:bg-white/10 border border-white/10 text-white rounded-xl text-xs font-bold transition-all active:scale-95 flex items-center justify-center gap-2"
+                >
+                  <span>🎬 動画を選ぶ</span>
+                </button>
+              </div>
+
+              <!-- Hidden files inputs -->
+              <input type="file" ref="imgFileInput" accept="image/*" @change="handleFileSelected($event, 'image')" class="hidden" />
+              <input type="file" ref="vidFileInput" accept="video/*" @change="handleFileSelected($event, 'video')" class="hidden" />
+
+              <!-- Upload configuration parameters -->
+              <div class="space-y-3">
+                
+                <!-- Target Community Selection -->
+                <div>
+                  <label class="block text-[10px] font-bold text-slate-400 tracking-wider uppercase mb-1">投稿先コミュニティ</label>
+                  <select 
+                    v-model="uploadTargetCommunityId"
+                    class="w-full bg-slate-950 border border-white/10 rounded-xl px-4 py-3 text-xs text-white focus:outline-none focus:border-indigo-500 transition-colors"
+                  >
+                    <option value="" disabled selected>選択してください...</option>
+                    <option 
+                      v-for="comm in joinedCommunities" 
+                      :key="comm.id" 
+                      :value="comm.id"
+                    >
+                      {{ comm.name }}
+                    </option>
+                  </select>
+                </div>
+
+                <!-- Custom Caption Input -->
+                <div>
+                  <label class="block text-[10px] font-bold text-slate-400 tracking-wider uppercase mb-1">キャプション</label>
+                  <textarea 
+                    rows="3"
+                    v-model="uploadCaption"
+                    placeholder="今日の活動記録、みんなへのバトンメッセージなどをここに..."
+                    class="w-full bg-slate-950 border border-white/10 rounded-xl px-4 py-3 text-xs text-slate-100 placeholder-slate-500 focus:outline-none focus:border-indigo-500 transition-colors resize-none"
+                  ></textarea>
+                </div>
+
+              </div>
+
+              <!-- Commit Baton Upload Submit Button -->
+              <button
+                type="button"
+                @click="commitBatonUpload"
+                :disabled="!uploadPreview || !uploadTargetCommunityId"
+                class="w-full py-4 bg-gradient-to-r from-indigo-500 via-purple-600 to-pink-500 text-white rounded-2xl font-bold text-sm shadow-lg shadow-indigo-500/20 active:scale-95 transition-all disabled:opacity-40 disabled:pointer-events-none"
+              >
+                🚀 このメディアでバトンを繋ぐ
+              </button>
+
+            </div>
+          </div>
+        </div>
+
+        <!-- TAB 4: SETTINGS, INVITE MANAGEMENTS & COMMUNITY CREATOR -->
+        <div v-show="activeTab === 'settings'" class="w-full h-full bg-slate-950 flex flex-col pt-16 overflow-y-auto">
+          <div class="p-6 max-w-md mx-auto w-full space-y-6">
+            
+            <!-- SECTION 1: JOIN WITH INVITE CODE -->
+            <div class="space-y-3">
+              <h3 class="text-sm font-extrabold text-indigo-400 uppercase tracking-wider">招待コードでコミュニティに参加</h3>
+              <div class="bg-slate-900 border border-white/10 rounded-3xl p-6 space-y-3 shadow-xl">
+                <p class="text-xs text-slate-300">
+                  友達やグループの管理者から共有された「招待コード」を入力して、クローズドな写真・動画バトンに参加しましょう。
+                </p>
+                <div class="flex gap-2">
+                  <input 
+                    type="text" 
+                    placeholder="招待コード（例: BATON-81AF）"
+                    v-model="inviteCodeInput"
+                    class="flex-1 bg-slate-950 border border-white/10 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-indigo-500 uppercase"
+                  />
+                  <button 
+                    @click="joinCommunityByCode"
+                    class="bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-xs px-4 rounded-xl active:scale-95 transition-transform"
+                  >
+                    参加
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <!-- SECTION 2: CREATE A NEW COMMUNITY -->
+            <div class="space-y-4">
+              <div class="text-left">
+                <h3 class="text-sm font-extrabold text-indigo-400 uppercase tracking-wider">招待制コミュニティを作成</h3>
+                <p class="text-xs text-slate-400">完全に非公開で新しいバトンサークルをここから立ち上げます</p>
+              </div>
+
+              <!-- Builder form wrapper -->
+              <div class="bg-slate-900 border border-white/10 rounded-3xl p-6 space-y-4 shadow-xl">
+                
+                <div>
+                  <label class="block text-[10px] font-bold text-slate-400 tracking-wider uppercase mb-1">グループ名（絵文字入り推奨）</label>
+                  <input 
+                    type="text"
+                    required
+                    placeholder="例: ☕ ゆるい珈琲クラブ"
+                    v-model="newCommName"
+                    class="w-full bg-slate-950 border border-white/10 rounded-xl px-4 py-3 text-xs text-white focus:outline-none focus:border-indigo-500 transition-colors"
+                  />
+                </div>
+
+                <div>
+                  <label class="block text-[10px] font-bold text-slate-400 tracking-wider uppercase mb-1">グループ紹介・ルール</label>
+                  <textarea 
+                    rows="3"
+                    v-model="newCommDesc"
+                    placeholder="参加したメンバーがどのような日常を投稿しあう場所か説明を書きましょう..."
+                    class="w-full bg-slate-950 border border-white/10 rounded-xl px-4 py-3 text-xs text-white placeholder-slate-600 focus:outline-none focus:border-indigo-500 transition-colors resize-none"
+                  ></textarea>
+                </div>
+
+                <button
+                  type="button"
+                  @click="createNewCommunity"
+                  class="w-full py-3 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl font-bold text-xs transition-all active:scale-95 shadow-lg"
+                >
+                  ✨ 新しい招待制グループを作成
+                </button>
+
+              </div>
+            </div>
+
+            <!-- DEMO INFORMATION SECTION FOR CONVENIENT USER TESTING -->
+            <div class="bg-indigo-950/40 border border-indigo-500/30 rounded-3xl p-5 space-y-3">
+              <h4 class="text-xs font-black text-indigo-300 flex items-center gap-1">
+                <span>💡</span>
+                <span>NPCのデモコミュニティ招待コード</span>
+              </h4>
+              <p class="text-[11px] text-indigo-200 leading-relaxed">
+                以下のコードを入力して、他ユーザーが稼働している招待制バトンにいつでも参加体験できます。
+              </p>
+              <div class="grid grid-cols-2 gap-2 text-xs">
+                <div class="bg-slate-950 p-2.5 rounded-xl border border-white/5 flex flex-col justify-between">
+                  <span class="text-[10px] text-slate-400">アオのピアノ室</span>
+                  <div class="flex items-center justify-between mt-1">
+                    <code class="font-mono font-bold text-white">PIANO7</code>
+                    <button @click="inviteCodeInput = 'PIANO7'" class="text-[10px] text-indigo-400 font-bold hover:underline">適用</button>
+                  </div>
+                </div>
+                <div class="bg-slate-950 p-2.5 rounded-xl border border-white/5 flex flex-col justify-between">
+                  <span class="text-[10px] text-slate-400">ダイキの珈琲店</span>
+                  <div class="flex items-center justify-between mt-1">
+                    <code class="font-mono font-bold text-white">COFFEE3</code>
+                    <button @click="inviteCodeInput = 'COFFEE3'" class="text-[10px] text-indigo-400 font-bold hover:underline">適用</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- SECTION 3: PROFILE EDIT -->
+            <div class="space-y-4">
+              <h3 class="text-sm font-extrabold text-indigo-400 uppercase tracking-wider">プロフィールの編集</h3>
+              
+              <div class="bg-slate-900 border border-white/10 rounded-3xl p-6 space-y-4 shadow-xl">
+                <div class="flex items-center gap-4">
+                  <img :src="user.photoURL" class="w-16 h-16 rounded-full border-2 border-indigo-400 object-cover" />
+                  <div class="flex-1 space-y-2">
+                    <label class="block text-[10px] font-bold text-slate-400 tracking-wider uppercase">表示ネーム</label>
+                    <input 
+                      type="text"
+                      v-model="user.displayName"
+                      @change="saveProfileSettings"
+                      class="w-full bg-slate-950 border border-white/10 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-indigo-500 transition-colors"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label class="block text-[10px] font-bold text-slate-400 tracking-wider uppercase mb-1">アバター自動生成SEED</label>
+                  <div class="flex gap-2">
+                    <input 
+                      type="text"
+                      v-model="avatarSeed"
+                      placeholder="seed"
+                      class="flex-1 bg-slate-950 border border-white/10 rounded-xl px-3 py-2 text-xs text-white focus:outline-none"
+                    />
+                    <button 
+                      type="button" 
+                      @click="regenerateAvatar"
+                      class="bg-indigo-600 hover:bg-indigo-500 px-4 rounded-xl text-xs font-bold text-white active:scale-95 transition-all"
+                    >
+                      生成
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- SECTION 4: SYSTEM MANAGEMENT ACTIONS -->
+            <div class="space-y-3">
+              <button
+                type="button"
+                @click="handleSignOut"
+                class="w-full py-4 bg-rose-500/10 hover:bg-rose-500/20 text-rose-300 border border-rose-500/30 rounded-2xl font-bold text-sm transition-all active:scale-95"
+              >
+                アカウントからログアウト
+              </button>
+            </div>
+
+          </div>
+        </div>
+
+      </div>
+
+      <!-- ============================================================================
+          BOTTOM PERSISTENT NAV BAR
+          ============================================================================ -->
+      <footer class="absolute bottom-0 inset-x-0 h-16 bg-gradient-to-t from-black to-slate-950/90 border-t border-white/5 z-40 flex items-center justify-around px-4">
+        
+        <!-- Tab 1: FEED -->
+        <button 
+          type="button"
+          @click="activeTab = 'feed'"
+          class="flex flex-col items-center justify-center flex-1 py-1 transition-all"
+          :class="activeTab === 'feed' ? 'text-indigo-400 scale-105' : 'text-slate-400 hover:text-slate-200'"
+        >
+          <span class="text-xl">🎦</span>
+          <span class="text-[10px] font-bold tracking-tight mt-0.5">フィード</span>
+          <span v-if="activeTab === 'feed'" class="w-4 h-0.5 bg-indigo-400 rounded-full mt-0.5 animate-pulse"></span>
+        </button>
+
+        <!-- Tab 2: CHAT HUB -->
+        <button 
+          type="button"
+          @click="activeTab = 'chat'"
+          class="flex flex-col items-center justify-center flex-1 py-1 transition-all"
+          :class="activeTab === 'chat' ? 'text-indigo-400 scale-105' : 'text-slate-400 hover:text-slate-200'"
+        >
+          <span class="text-xl">💬</span>
+          <span class="text-[10px] font-bold tracking-tight mt-0.5">チャット</span>
+          <span v-if="activeTab === 'chat'" class="w-4 h-0.5 bg-indigo-400 rounded-full mt-0.5 animate-pulse"></span>
+        </button>
+
+        <!-- Tab 3: UPLOAD MEDIA BATON (PROMINENT PLUS BUTTON) -->
+        <button 
+          type="button"
+          @click="activeTab = 'post'"
+          class="flex flex-col items-center justify-center flex-1 py-1 transition-all"
+          :class="activeTab === 'post' ? 'text-indigo-400 scale-110' : 'text-slate-400 hover:text-slate-200'"
+        >
+          <div class="w-11 h-11 rounded-full bg-gradient-to-tr from-indigo-500 via-purple-600 to-pink-500 flex items-center justify-center shadow-lg border border-indigo-400/30 transform hover:scale-105 transition-all">
+            <svg class="w-6 h-6 text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M12 4v16m8-8H4" />
+            </svg>
+          </div>
+        </button>
+
+        <!-- Tab 4: SETTINGS & COMMUNITY CREATOR -->
+        <button 
+          type="button"
+          @click="activeTab = 'settings'"
+          class="flex flex-col items-center justify-center flex-1 py-1 transition-all"
+          :class="activeTab === 'settings' ? 'text-indigo-400 scale-105' : 'text-slate-400 hover:text-slate-200'"
+        >
+          <span class="text-xl">⚙️</span>
+          <span class="text-[10px] font-bold tracking-tight mt-0.5">設定</span>
+          <span v-if="activeTab === 'settings'" class="w-4 h-0.5 bg-indigo-400 rounded-full mt-0.5 animate-pulse"></span>
+        </button>
+
+      </footer>
+
+      <!-- ============================================================================
+          REALTIME SLIDE-IN CHAT COMMENT DRAWER (FLOATING PREVIEW SIDEBAR)
+          ============================================================================ -->
+      <transition enter-active-class="transition duration-300 ease-out"
+                  enter-from-class="transform translate-x-full"
+                  enter-to-class="transform translate-x-0"
+                  leave-active-class="transition duration-200 ease-in"
+                  leave-from-class="transform translate-x-0"
+                  leave-to-class="transform translate-x-full">
+        <div v-if="openedChatPostId" class="absolute inset-0 z-50 flex justify-end bg-black/60 backdrop-blur-sm">
+          <div class="absolute inset-0" @click="openedChatPostId = null"></div>
+
+          <div class="relative w-full max-w-md h-full bg-slate-900 border-l border-white/10 shadow-2xl flex flex-col z-50 animate-slide-in">
+            <!-- Header bar of comments -->
+            <div class="p-4 border-b border-white/10 flex items-center justify-between">
+              <div class="flex items-center gap-2">
+                <svg class="w-5 h-5 text-indigo-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z" />
+                </svg>
+                <span class="font-bold text-white text-md">バトンチャット</span>
+                <span class="text-xs bg-indigo-500/10 text-indigo-300 border border-indigo-400/20 px-2 py-0.5 rounded-full">
+                  {{ (chats[openedChatPostId] || []).length }} 件
+                </span>
+              </div>
+              <button 
+                @click="openedChatPostId = null"
+                class="p-1 rounded-full hover:bg-slate-800 text-slate-400 hover:text-white transition-colors"
+              >
+                <svg class="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
+                </svg>
+              </button>
+            </div>
+
+            <!-- Messages Stream list -->
+            <div class="flex-1 overflow-y-auto p-4 space-y-4 no-scrollbar">
+              <div v-if="(chats[openedChatPostId] || []).length === 0" class="h-full flex flex-col justify-center items-center text-center text-slate-500 p-8 space-y-2">
+                <span class="text-3xl">💬</span>
+                <p class="font-bold text-slate-400">チャットがまだありません</p>
+                <p class="text-xs max-w-xs">このバトンを繋いだ動画に最初の温かいメッセージを送ってみよう！</p>
+              </div>
+
+              <div 
+                v-else
+                v-for="(chatMsg, cIdx) in (chats[openedChatPostId] || [])" 
+                :key="cIdx" 
+                class="flex"
+                :class="chatMsg.userName === user.displayName ? 'justify-end' : 'justify-start'"
+              >
+                <div 
+                  class="max-w-[85%] rounded-2xl p-3 text-sm"
+                  :class="chatMsg.userName === user.displayName ? 'bg-indigo-600 text-white rounded-br-none' : 'bg-slate-800 text-slate-100 rounded-bl-none border border-slate-700'"
+                >
+                  <div v-if="chatMsg.userName !== user.displayName" class="text-[10px] font-bold text-indigo-400 mb-1">
+                    @{{ chatMsg.userName }}
+                  </div>
+                  <p class="break-words font-medium leading-relaxed">{{ chatMsg.message }}</p>
+                  <span class="block text-[9px] text-right mt-1 opacity-50">
+                    {{ formatTime(chatMsg.createdAt) }}
+                  </span>
+                </div>
+              </div>
+              <div ref="chatBottom"></div>
+            </div>
+
+            <!-- Comment input form -->
+            <form @submit.prevent="sendComment" class="p-4 bg-slate-950 border-t border-white/10 flex gap-2">
+              <input
+                type="text"
+                required
+                placeholder="このバトンへ返信..."
+                v-model="chatMessageInput"
+                class="flex-1 bg-slate-900 border border-white/10 rounded-xl px-4 py-3 text-sm text-white focus:outline-none focus:border-indigo-500 transition-colors"
+              />
+              <button
+                type="submit"
+                class="bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl px-4 py-2.5 flex items-center justify-center font-bold text-sm transition-all active:scale-95 shadow-md shadow-indigo-500/10"
+              >
+                送信
+              </button>
+            </form>
+
+          </div>
+        </div>
+      </transition>
+
+      <!-- ============================================================================
+          DYNAMIC PERSONAL DM DIALOG WINDOW (MODAL OVERLAY)
+          ============================================================================ -->
+      <transition enter-active-class="transition duration-300 ease-out"
+                  enter-from-class="transform scale-95 opacity-0"
+                  enter-to-class="transform scale-100 opacity-100"
+                  leave-active-class="transition duration-200 ease-in"
+                  leave-from-class="transform scale-100 opacity-100"
+                  leave-to-class="transform scale-95 opacity-0">
+        <div v-if="activeDmRoom" class="absolute inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center p-4">
+          <div class="w-full max-w-md bg-slate-900 border border-white/10 rounded-3xl overflow-hidden shadow-2xl flex flex-col h-[75vh]">
+            
+            <!-- DM Room Header -->
+            <div class="p-4 bg-slate-950 border-b border-white/10 flex items-center justify-between">
+              <div class="flex items-center gap-3">
+                <img :src="getDmPartner(activeDmRoom).photoURL" class="w-10 h-10 rounded-full border border-indigo-400" />
+                <div>
+                  <h3 class="font-extrabold text-sm text-white">@{{ getDmPartner(activeDmRoom).displayName }}</h3>
+                  <p class="text-[9px] text-emerald-400 flex items-center gap-1">
+                    <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
+                    オンライン
+                  </p>
+                </div>
+              </div>
+              <button 
+                @click="activeDmRoom = null"
+                class="p-1 rounded-full hover:bg-slate-800 text-slate-400 hover:text-white transition-colors"
+              >
+                <svg class="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
+                </svg>
+              </button>
+            </div>
+
+            <!-- DM Messages Area -->
+            <div class="flex-1 overflow-y-auto p-4 space-y-4 no-scrollbar">
+              <div v-for="dmMsg in activeDmRoom.messages" :key="dmMsg.id" class="flex" :class="dmMsg.senderId === user.uid ? 'justify-end' : 'justify-start'">
+                <div 
+                  class="max-w-[80%] rounded-2xl p-3 text-sm"
+                  :class="dmMsg.senderId === user.uid ? 'bg-indigo-600 text-white rounded-br-none' : 'bg-slate-800 text-slate-200 rounded-bl-none border border-white/5'"
+                >
+                  <p class="break-all leading-relaxed">{{ dmMsg.message }}</p>
+                  <span class="block text-[8px] text-right mt-1 opacity-50">
+                    {{ formatTime(dmMsg.createdAt) }}
+                  </span>
+                </div>
+              </div>
+              <div ref="dmBottom"></div>
+            </div>
+
+            <!-- DM Message Input Footer -->
+            <form @submit.prevent="sendDm" class="p-4 bg-slate-950 border-t border-white/10 flex gap-2">
+              <input 
+                type="text" 
+                placeholder="メッセージを入力..."
+                v-model="dmMessageInput"
+                class="flex-1 bg-slate-900 border border-white/10 rounded-xl px-4 py-3 text-sm text-white focus:outline-none focus:border-indigo-500"
+              />
+              <button 
+                type="submit"
+                class="bg-indigo-600 hover:bg-indigo-500 text-white font-bold rounded-xl px-5 text-sm active:scale-95 transition-transform"
+              >
+                送信
+              </button>
+            </form>
+
+          </div>
+        </div>
+      </transition>
+
+      <!-- ============================================================================
+          MY PAGE / PROFILE SUMMARY OVERLAY MODAL
+          ============================================================================ -->
+      <transition enter-active-class="transition duration-300 ease-out"
+                  enter-from-class="transform scale-95 opacity-0"
+                  enter-to-class="transform scale-100 opacity-100"
+                  leave-active-class="transition duration-200 ease-in"
+                  leave-from-class="transform scale-100 opacity-100"
+                  leave-to-class="transform scale-95 opacity-0">
+        <div v-if="isProfileOpen" class="absolute inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center p-4">
+          <div class="w-full max-w-2xl bg-slate-900 border border-white/10 rounded-3xl overflow-hidden shadow-2xl flex flex-col max-h-[85vh]">
+            
+            <div class="p-5 border-b border-white/10 flex items-center justify-between bg-slate-900/60 backdrop-blur-md">
+              <span class="font-extrabold text-lg text-white">マイページ</span>
+              <button 
+                @click="isProfileOpen = false"
+                class="p-1 rounded-full hover:bg-slate-800 text-slate-400 hover:text-white transition-colors"
+              >
+                <svg class="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
+                </svg>
+              </button>
+            </div>
+
+            <div class="p-6 flex flex-col sm:flex-row items-center gap-5 bg-gradient-to-r from-slate-900 to-indigo-950 border-b border-white/5">
+              <div class="relative shrink-0">
+                <img 
+                  :src="user.photoURL" 
+                  alt="アバター" 
+                  class="w-24 h-24 rounded-full border-4 border-indigo-500 object-cover shadow-xl"
+                />
+              </div>
+
+              <div class="text-center sm:text-left space-y-2 flex-1">
+                <div class="flex flex-col sm:flex-row sm:items-center gap-2">
+                  <h2 class="text-2xl font-black text-white">@{{ user.displayName }}</h2>
+                  
+                  <div class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-bold border max-w-max mx-auto sm:mx-0"
+                       :class="hasPostedAnywhereToday ? 'bg-orange-500/10 border-orange-500/30 text-orange-400' : 'bg-white/5 border-white/10 text-slate-400'">
+                    <span>🔥 {{ userStreak.currentStreak }}日連続投稿中</span>
+                  </div>
+                </div>
+
+                <p class="text-xs text-slate-400">{{ user.email || 'メール未連携（お試しアカウント）' }}</p>
+                
+                <div class="flex gap-1.5 justify-center sm:justify-start">
+                  <span 
+                    v-for="c in joinedCommunities"
+                    :key="c.id"
+                    class="text-[10px] px-2 py-0.5 rounded border font-bold"
+                    :class="hasPostedStatus[c.id] ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-400' : 'bg-slate-950 border-white/5 text-slate-500'"
+                  >
+                    {{ c.name.split(' ')[0] }} {{ hasPostedStatus[c.id] ? '✓' : '✗' }}
+                  </span>
+                </div>
+              </div>
+
+              <div class="flex gap-2 w-full sm:w-auto shrink-0">
+                <button
+                  type="button"
+                  @click="handleSignOut"
+                  class="w-full sm:w-auto px-4 py-2.5 bg-rose-500/10 hover:bg-rose-500/20 text-rose-300 border border-rose-500/30 rounded-xl text-xs font-bold transition-all"
+                >
+                  ログアウト
+                </button>
+              </div>
+            </div>
+
+            <!-- User uploaded medias lists -->
+            <div class="flex-1 overflow-y-auto p-6 space-y-4 no-scrollbar">
+              <div class="flex justify-between items-center">
+                <h3 class="font-extrabold text-sm text-slate-300 tracking-wider uppercase">自分が繋いだバトンメディア</h3>
+                <span class="text-xs text-indigo-400 font-bold">{{ myUploadedVideos.length }} 投稿</span>
+              </div>
+              
+              <div v-if="myUploadedVideos.length === 0" class="py-12 text-center text-slate-500 border border-dashed border-white/10 rounded-2xl flex flex-col items-center justify-center space-y-3">
+                <span class="text-3xl">🎞️</span>
+                <p class="text-sm font-semibold">あなたが投稿したバトンはありません</p>
+                <button
+                  @click="isProfileOpen = false; activeTab = 'post'"
+                  class="px-4 py-2 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-xs font-bold transition-all"
+                >
+                  最初のバトンを投稿する
+                </button>
+              </div>
+
+              <div v-else class="grid grid-cols-2 sm:grid-cols-3 gap-3">
+                <div 
+                  v-for="post in myUploadedVideos" 
+                  :key="post.id" 
+                  class="relative aspect-[9/16] rounded-xl overflow-hidden bg-black border border-white/10 group"
+                >
+                  <img 
+                    v-if="post.type === 'image'" 
+                    :src="post.url" 
+                    class="w-full h-full object-cover opacity-80 group-hover:opacity-100 transition-opacity" 
+                  />
+                  <video 
+                    v-else-if="post.type === 'video'" 
+                    :src="post.url" 
+                    muted
+                    playsinline
+                    class="w-full h-full object-cover opacity-80 group-hover:opacity-100 transition-opacity"
+                  ></video>
+
+                  <div class="absolute inset-0 bg-gradient-to-t from-black/85 via-transparent to-transparent flex flex-col justify-end p-2.5">
+                    <span class="text-[10px] bg-indigo-500/80 text-white rounded px-1.5 py-0.5 max-w-max font-bold mb-1">
+                      {{ getCategoryName(post.communityId) }}
+                    </span>
+                    <p class="text-[11px] text-white line-clamp-2 leading-snug">{{ post.caption }}</p>
+                    <span class="text-[9px] text-slate-400 mt-1 flex items-center gap-1">
+                      ❤️ {{ post.likes }} いいね
+                    </span>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div class="p-4 bg-slate-950 border-t border-white/10 text-center">
+              <button
+                @click="isProfileOpen = false"
+                class="px-6 py-2.5 bg-slate-800 hover:bg-slate-700 text-white text-xs font-bold rounded-xl transition-all"
+              >
+                閉じる
+              </button>
+            </div>
+
+          </div>
+        </div>
+      </transition>
+
+      <!-- ============================================================================
+          USER SIMPLE PROFILE CARD (DM OR GOTO PROFILE FLOW MODAL)
+          ============================================================================ -->
+      <transition enter-active-class="transition duration-300 ease-out"
+                  enter-from-class="transform scale-95 opacity-0"
+                  enter-to-class="transform scale-100 opacity-100"
+                  leave-active-class="transition duration-200 ease-in"
+                  leave-from-class="transform scale-100 opacity-100"
+                  leave-to-class="transform scale-95 opacity-0">
+        <div v-if="selectedProfileUser" class="absolute inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+          <div class="w-full max-w-xs bg-slate-900 border border-white/10 rounded-3xl p-6 text-center space-y-4 shadow-2xl">
+            <img :src="selectedProfileUser.photoURL" class="w-20 h-20 rounded-full border-4 border-indigo-500 mx-auto object-cover" />
+            <div>
+              <h3 class="font-extrabold text-lg text-white">@{{ selectedProfileUser.displayName }}</h3>
+              <p class="text-xs text-slate-400">Baton バトナー</p>
+            </div>
+            
+            <div class="flex gap-2">
+              <button 
+                @click="startDmFromProfile(selectedProfileUser)"
+                class="flex-1 py-2.5 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-xs font-bold transition-all active:scale-95"
+              >
+                💬 個人チャットを送る
+              </button>
+              <button 
+                @click="selectedProfileUser = null"
+                class="py-2.5 px-4 bg-slate-800 hover:bg-slate-700 text-white rounded-xl text-xs font-semibold"
+              >
+                閉じる
+              </button>
+            </div>
+          </div>
+        </div>
+      </transition>
+
+    </div>
+  </div>
+
+  <!-- ============================================================================
+      CORE JAVASCRIPT & STATE BINDING (Vue.js 3 Module Loader)
+      ============================================================================ -->
+  <script type="module">
+    import { createApp, ref, reactive, computed, onMounted, nextTick } from 'https://unpkg.com/vue@3/dist/vue.esm-browser.js';
+
+    // ============================================================================
+    // VUE APP ENTRY DEFINITIONS
+    // ============================================================================
+    createApp({
+      setup() {
+        const user = ref(null);
+        const authLoading = ref(false);
+        const isSignUp = ref(false);
+        const authError = ref(null);
+
+        // Input forms
+        const loginEmail = ref('');
+        const loginPassword = ref('');
+        const loginName = ref('');
+
+        // Streak state
+        const userStreak = reactive({
+          currentStreak: 3,
+          lastPostedDate: ""
+        });
+        const showStreakModal = ref(false);
+        const streakEarned = ref(0);
+
+        // Toast notifications
+        const notification = ref(null);
+
+        // CORE 2D FEED STATE (Entirely managed dynamically!)
+        const communities = ref([]);
+        const posts = ref([]);
+
+        // Active navigation parameters
+        const activeTab = ref('feed');
+        const chatSubTab = ref('baton'); // 'baton' or 'direct'
+        const activeCommunityIdx = ref(0);
+        const activePostIdxMap = ref({});
+
+        // Today's posted status tracker per community
+        const hasPostedStatus = ref({});
+
+        // Interactions and commenting variables
+        const openedChatPostId = ref(null);
+        const chatMessageInput = ref('');
+        const chats = ref({});
+        const likedPosts = ref({});
+
+        // Profile details
+        const isProfileOpen = ref(false);
+        const myUploadedVideos = ref([]);
+        const avatarSeed = ref('seed');
+        const selectedProfileUser = ref(null);
+
+        // New community creations input
+        const newCommName = ref('');
+        const newCommDesc = ref('');
+        const inviteCodeInput = ref('');
+        const quickInviteCode = ref('');
+
+        // Media upload configuration variables
+        const uploadPreview = ref(null);
+        const uploadPreviewType = ref(null); // 'image' or 'video'
+        const uploadTargetCommunityId = ref('');
+        const uploadCaption = ref('');
+        const actualUploadFileBase64 = ref(null);
+
+        // Personal Chat (DM) State
+        const directMessages = ref([]);
+        const activeDmRoom = ref(null);
+        const dmMessageInput = ref('');
+
+        // Static NPC user objects for sandbox engagement
+        const npcUsers = reactive([
+          { uid: 'user_ao', displayName: 'アオ 🎹', photoURL: 'https://images.unsplash.com/photo-1544005313-94ddf0286df2?w=150' },
+          { uid: 'user_daiki', displayName: 'ダイキ ☕', photoURL: 'https://images.unsplash.com/photo-1500648767791-00dcc994a43e?w=150' }
+        ]);
+
+        // NPC Communities setup
+        const npcCommunitiesSeed = [
+          {
+            id: 'comm_piano',
+            name: '🎹 ピアノ練習室',
+            desc: '今日練習したクラシックやポップスの一小節の演奏バトンをシェアしよう！',
+            inviteCode: 'PIANO7',
+            creatorId: 'user_ao',
+            members: ['user_ao']
+          },
+          {
+            id: 'comm_coffee',
+            name: '☕ 珈琲ブレイク',
+            desc: '朝一番のドリップ、お気に入りのマグカップ、くつろぎのコーヒー動画バトン。',
+            inviteCode: 'COFFEE3',
+            creatorId: 'user_daiki',
+            members: ['user_daiki']
+          }
+        ];
+
+        // NPC Posts setup
+        const npcPostsSeed = [
+          {
+            id: 'post_piano_1',
+            communityId: 'comm_piano',
+            userId: 'user_ao',
+            userName: 'アオ 🎹',
+            userAvatar: 'https://images.unsplash.com/photo-1544005313-94ddf0286df2?w=150',
+            type: 'video',
+            url: 'https://assets.mixkit.co/videos/preview/mixkit-close-up-of-a-pianists-hands-playing-piano-34325-large.mp4',
+            caption: 'ピアノの美しい鍵盤タッチ。午後の自主練バトンを繋ぎます！🎹 #classic #piano',
+            likes: 42,
+            createdAt: new Date()
+          },
+          {
+            id: 'post_coffee_1',
+            communityId: 'comm_coffee',
+            userId: 'user_daiki',
+            userName: 'ダイキ ☕',
+            userAvatar: 'https://images.unsplash.com/photo-1500648767791-00dcc994a43e?w=150',
+            type: 'video',
+            url: 'https://assets.mixkit.co/videos/preview/mixkit-pour-over-coffee-brewing-close-up-42289-large.mp4',
+            caption: '豆を挽いて、ゆっくりとお湯を注ぐこの時間が一番落ち着きます。みんなも素敵な一杯を☕',
+            likes: 120,
+            createdAt: new Date()
+          }
+        ];
+
+        // Refs mapping
+        const verticalContainer = ref(null);
+        const horizontalRefs = {};
+        const imgFileInput = ref(null);
+        const vidFileInput = ref(null);
+        const chatBottom = ref(null);
+        const dmBottom = ref(null);
+
+        // Helper Date String (YYYY-MM-DD)
+        const getLocalDateString = (date = new Date()) => {
+          const year = date.getFullYear();
+          const month = String(date.getMonth() + 1).padStart(2, '0');
+          const day = String(date.getDate()).padStart(2, '0');
+          return `${year}-${month}-${day}`;
+        };
+
+        // ============================================================================
+        // PERSISTENCE MANAGER (LocalStorage Mock Database for full client sandboxing)
+        // ============================================================================
+        const loadLocalState = () => {
+          try {
+            // Load user custom communities
+            const savedCommunities = localStorage.getItem('baton_communities_v2');
+            if (savedCommunities) {
+              communities.value = JSON.parse(savedCommunities);
+            } else {
+              // Seed default NPC communities
+              communities.value = [...npcCommunitiesSeed];
+            }
+
+            // Load custom posts
+            const savedPosts = localStorage.getItem('baton_posts_v2');
+            if (savedPosts) {
+              posts.value = JSON.parse(savedPosts);
+            } else {
+              posts.value = [...npcPostsSeed];
+            }
+
+            // Load DM
+            const savedDm = localStorage.getItem('baton_dm_v2');
+            if (savedDm) {
+              directMessages.value = JSON.parse(savedDm);
+            } else {
+              directMessages.value = [];
+            }
+
+            // Load likes mapping
+            const savedLikes = localStorage.getItem('baton_likes_v2');
+            if (savedLikes) {
+              likedPosts.value = JSON.parse(savedLikes);
+            }
+
+            // Load chats dictionary
+            const savedChats = localStorage.getItem('baton_chats_v2');
+            if (savedChats) {
+              chats.value = JSON.parse(savedChats);
+            }
+
+            // Load streak data
+            const savedStreak = localStorage.getItem('baton_streak_v2');
+            if (savedStreak) {
+              const parsedStreak = JSON.parse(savedStreak);
+              userStreak.currentStreak = parsedStreak.currentStreak || 3;
+              userStreak.lastPostedDate = parsedStreak.lastPostedDate || "";
+            }
+
+            // Load posted status for today
+            const savedStatus = localStorage.getItem('baton_posted_status_v2');
+            const savedStatusDate = localStorage.getItem('baton_posted_status_date_v2');
+            const todayStr = getLocalDateString();
+
+            if (savedStatus && savedStatusDate === todayStr) {
+              hasPostedStatus.value = JSON.parse(savedStatus);
+            } else {
+              hasPostedStatus.value = {};
+              localStorage.setItem('baton_posted_status_date_v2', todayStr);
+              localStorage.setItem('baton_posted_status_v2', JSON.stringify(hasPostedStatus.value));
+            }
+
+            // Match avatarSeed if exists
+            if (user.value) {
+              avatarSeed.value = user.value.uid;
+              myUploadedVideos.value = posts.value.filter(p => p.userId === user.value.uid);
+            }
+          } catch (e) {
+            console.error("Local Storage restoration failed:", e);
+          }
+        };
+
+        const saveLocalState = () => {
+          try {
+            localStorage.setItem('baton_communities_v2', JSON.stringify(communities.value));
+            localStorage.setItem('baton_posts_v2', JSON.stringify(posts.value));
+            localStorage.setItem('baton_dm_v2', JSON.stringify(directMessages.value));
+            localStorage.setItem('baton_likes_v2', JSON.stringify(likedPosts.value));
+            localStorage.setItem('baton_chats_v2', JSON.stringify(chats.value));
+            localStorage.setItem('baton_streak_v2', JSON.stringify({
+              currentStreak: userStreak.currentStreak,
+              lastPostedDate: userStreak.lastPostedDate
+            }));
+            localStorage.setItem('baton_posted_status_v2', JSON.stringify(hasPostedStatus.value));
+          } catch (e) {
+            console.error("Local Storage backup failed:", e);
+          }
+        };
+
+        // Computed Values
+        const joinedCommunities = computed(() => {
+          if (!user.value) return [];
+          return communities.value.filter(comm => comm.members && comm.members.includes(user.value.uid));
+        });
+
+        const currentCategory = computed(() => joinedCommunities.value[activeCommunityIdx.value] || {});
+        const activePosts = computed(() => getCategoryPosts(currentCategory.value.id));
+        const currentPostIdx = computed(() => activePostIdxMap.value[currentCategory.value.id] || 0);
+        const hasPostedAnywhereToday = computed(() => Object.values(hasPostedStatus.value).some(val => val === true));
+
+        // Get currently displayed post inside current feed snapshot
+        const currentViewingPost = computed(() => {
+          const list = getCategoryPosts(currentCategory.value.id);
+          return list[currentPostIdx.value] || null;
+        });
+
+        const activeBatonCount = computed(() => {
+          if (!currentViewingPost.value) return 0;
+          return (chats.value[currentViewingPost.value.id] || []).length;
+        });
+
+        // TOASTS DISPLAY UTILITY
+        const showToast = (msg) => {
+          notification.value = msg;
+          setTimeout(() => {
+            notification.value = null;
+          }, 3000);
+        };
+
+        const showStreakToast = () => {
+          if (hasPostedAnywhereToday.value) {
+            showToast("本日のバトンは繋がっています！🔥");
+          } else {
+            showToast("今日のバトンをどれか一つ投稿して、炎（ストリーク）をアクティブにしよう！🚀");
+          }
+        };
+
+        // NAVIGATION LOGICS
+        const getCategoryPosts = (communityId) => {
+          return posts.value.filter(post => post.communityId === communityId);
+        };
+
+        const handleVerticalScroll = (event) => {
+          const scrollTop = event.target.scrollTop;
+          const clientHeight = event.target.clientHeight;
+          const newIdx = Math.round(scrollTop / clientHeight);
+          if (newIdx !== activeCommunityIdx.value && newIdx >= 0 && newIdx < joinedCommunities.value.length) {
+            activeCommunityIdx.value = newIdx;
+          }
+        };
+
+        const handleHorizontalScroll = (communityId, event) => {
+          const scrollLeft = event.target.scrollLeft;
+          const clientWidth = event.target.clientWidth;
+          const newIdx = Math.round(scrollLeft / clientWidth);
+          if (activePostIdxMap.value[communityId] !== newIdx) {
+            activePostIdxMap.value[communityId] = newIdx;
+          }
+        };
+
+        const scrollToCategory = (index) => {
+          if (verticalContainer.value) {
+            verticalContainer.value.scrollTo({
+              top: index * verticalContainer.value.clientHeight,
+              behavior: 'smooth'
+            });
+            activeCommunityIdx.value = index;
+          }
+        };
+
+        const scrollToSlide = (communityId, index) => {
+          const container = horizontalRefs[communityId];
+          if (container) {
+            container.scrollTo({
+              left: index * container.clientWidth,
+              behavior: 'smooth'
+            });
+            activePostIdxMap.value[communityId] = index;
+          }
+        };
+
+        // COMMUNITY MANAGEMENTS
+        const createNewCommunity = () => {
+          if (!newCommName.value.trim()) return;
+
+          const randomCode = 'BATON-' + Math.random().toString(36).substring(2, 6).toUpperCase();
+          const newId = 'comm_' + Date.now();
+          const newCommunity = {
+            id: newId,
+            name: newCommName.value.trim(),
+            desc: newCommDesc.value.trim() || 'プライベートな招待制グループのバトンを繋ごう！',
+            inviteCode: randomCode,
+            creatorId: user.value.uid,
+            members: [user.value.uid] // Creator is joined by default
+          };
+
+          communities.value.push(newCommunity);
+          activePostIdxMap.value[newId] = 0;
+          hasPostedStatus.value[newId] = false;
+
+          saveLocalState();
+          showToast(`✨ グループ「${newCommName.value}」を作成しました！招待コード: ${randomCode}`);
+
+          // Reset inputs and focus back to newly created community in feed
+          newCommName.value = '';
+          newCommDesc.value = '';
+          activeTab.value = 'feed';
+          
+          nextTick(() => {
+            scrollToCategory(joinedCommunities.value.length - 1);
+          });
+        };
+
+        // JOIN WITH INVITE CODE
+        const joinCommunityByCode = () => {
+          const code = inviteCodeInput.value.trim().toUpperCase();
+          if (!code) return;
+
+          const foundIndex = communities.value.findIndex(c => c.inviteCode === code);
+          if (foundIndex === -1) {
+            showToast("⚠️ 有効な招待コードが見つかりませんでした");
+            return;
+          }
+
+          const comm = communities.value[foundIndex];
+          if (!comm.members) comm.members = [];
+
+          if (comm.members.includes(user.value.uid)) {
+            showToast(`💡 既に「${comm.name}」に参加しています`);
+            inviteCodeInput.value = '';
+            return;
+          }
+
+          comm.members.push(user.value.uid);
+          saveLocalState();
+          showToast(`🎉 招待コード認証成功！「${comm.name}」に参加しました`);
+          inviteCodeInput.value = '';
+          activeTab.value = 'feed';
+
+          nextTick(() => {
+            const targetIdx = joinedCommunities.value.findIndex(c => c.id === comm.id);
+            if (targetIdx !== -1) {
+              scrollToCategory(targetIdx);
+            }
+          });
+        };
+
+        const submitQuickInvite = () => {
+          if (!quickInviteCode.value.trim()) return;
+          inviteCodeInput.value = quickInviteCode.value.trim();
+          joinCommunityByCode();
+          quickInviteCode.value = '';
+        };
+
+        // PROFILE MODIFICATIONS
+        const saveProfileSettings = () => {
+          saveLocalState();
+          showToast("プロフィール設定を更新しました");
+        };
+
+        const regenerateAvatar = () => {
+          if (!avatarSeed.value.trim()) return;
+          user.value.photoURL = `https://api.dicebear.com/7.x/pixel-art/svg?seed=${avatarSeed.value.trim()}`;
+          saveLocalState();
+          showToast("アバターを再生成しました！");
+        };
+
+        // MULTIPLEX MEDIA SELECT AND PREVIEW BINDINGS
+        const triggerUploadSelector = (type) => {
+          if (type === 'image' && imgFileInput.value) {
+            imgFileInput.value.click();
+          } else if (type === 'video' && vidFileInput.value) {
+            vidFileInput.value.click();
+          }
+        };
+
+        const triggerUploadForCommunity = (commId) => {
+          uploadTargetCommunityId.value = commId;
+          activeTab.value = 'post';
+        };
+
+        const handleFileSelected = (e, type) => {
+          const file = e.target.files?.[0];
+          if (!file) return;
+
+          uploadPreviewType.value = type;
+
+          const reader = new FileReader();
+          reader.onload = (event) => {
+            uploadPreview.value = event.target.result;
+            actualUploadFileBase64.value = event.target.result;
+            showToast(`📎 ファイル「${file.name}」を読み込みました`);
+          };
+          reader.readAsDataURL(file);
+        };
+
+        const clearUploadPreview = () => {
+          uploadPreview.value = null;
+          uploadPreviewType.value = null;
+          actualUploadFileBase64.value = null;
+        };
+
+        // BATON MEDIA UPLOAD ACTION
+        const commitBatonUpload = () => {
+          if (!uploadPreview.value || !uploadTargetCommunityId.value) return;
+
+          showToast("🚀 バトンを送信中...");
+
+          const newPostId = 'user_post_' + Date.now();
+          const targetComm = communities.value.find(c => c.id === uploadTargetCommunityId.value);
+
+          const newPost = {
+            id: newPostId,
+            communityId: uploadTargetCommunityId.value,
+            userId: user.value.uid,
+            userName: user.value.displayName,
+            userAvatar: user.value.photoURL,
+            type: uploadPreviewType.value,
+            url: actualUploadFileBase64.value,
+            caption: uploadCaption.value.trim() || `✨ ${targetComm.name} にバトンが繋がりました！`,
+            likes: 0,
+            createdAt: new Date()
+          };
+
+          // Calculate Streak multiplier
+          const prevStreak = userStreak.currentStreak;
+          const currentDayStr = getLocalDateString();
+          let updatedStreak = prevStreak;
+          let earned = false;
+
+          if (userStreak.lastPostedDate !== currentDayStr) {
+            updatedStreak = prevStreak + 1;
+            earned = true;
+          }
+
+          userStreak.currentStreak = updatedStreak;
+          userStreak.lastPostedDate = currentDayStr;
+
+          // Store to lists
+          posts.value.unshift(newPost);
+          myUploadedVideos.value.unshift(newPost);
+          hasPostedStatus.value[uploadTargetCommunityId.value] = true;
+
+          saveLocalState();
+
+          showToast(`🎉 ${targetComm.name} への投稿に成功しました！`);
+
+          if (earned) {
+            streakEarned.value = updatedStreak;
+            setTimeout(() => {
+              showStreakModal.value = true;
+            }, 1000);
+          }
+
+          // Clear upload parameters and move back to active community feed view
+          const targetIndex = joinedCommunities.value.findIndex(c => c.id === uploadTargetCommunityId.value);
+          clearUploadPreview();
+          uploadCaption.value = '';
+          activeTab.value = 'feed';
+
+          nextTick(() => {
+            scrollToCategory(targetIndex);
+            scrollToSlide(uploadTargetCommunityId.value, 0);
+          });
+        };
+
+        // MOCK AUTH ACTIONS
+        const handleAuthSubmit = () => {
+          authLoading.value = true;
+          
+          const fakeUid = "mock_user_" + Math.random().toString(36).substring(2, 9);
+          user.value = {
+            uid: fakeUid,
+            displayName: isSignUp.value ? (loginName.value || "バトナー") : (loginEmail.value.split('@')[0] || "ゲスト"),
+            email: loginEmail.value || "guest@example.com",
+            photoURL: `https://api.dicebear.com/7.x/pixel-art/svg?seed=${fakeUid}`
+          };
+          
+          loadLocalState();
+          showToast("ログインに成功しました！");
+          authLoading.value = false;
+        };
+
+        const handleMockGoogleSignIn = () => {
+          authLoading.value = true;
+          const fakeUid = "google_mock_" + Math.random().toString(36).substring(2, 9);
+          user.value = {
+            uid: fakeUid,
+            displayName: "Batonデモユーザー",
+            email: "baton.demo@example.com",
+            photoURL: `https://api.dicebear.com/7.x/pixel-art/svg?seed=${fakeUid}`
+          };
+          loadLocalState();
+          showToast("Google認証をエミュレートしログインしました！");
+          authLoading.value = false;
+        };
+
+        const handleSignOut = () => {
+          user.value = null;
+          isProfileOpen.value = false;
+          showToast("ログアウトしました");
+        };
+
+        // LIKE & COMMENT HANDLERS
+        const toggleLike = (post) => {
+          const isLiked = likedPosts.value[post.id];
+          likedPosts.value[post.id] = !isLiked;
+          post.likes += isLiked ? -1 : 1;
+          saveLocalState();
+        };
+
+        const openComments = (postId) => {
+          openedChatPostId.value = postId;
+          nextTick(() => {
+            if (chatBottom.value) {
+              chatBottom.value.scrollIntoView({ behavior: 'smooth' });
+            }
+          });
+        };
+
+        const sendComment = () => {
+          if (!chatMessageInput.value.trim() || !openedChatPostId.value) return;
+
+          const newMessage = {
+            userName: user.value.displayName,
+            message: chatMessageInput.value.trim(),
+            createdAt: new Date()
+          };
+
+          if (!chats.value[openedChatPostId.value]) {
+            chats.value[openedChatPostId.value] = [];
+          }
+
+          chats.value[openedChatPostId.value].push(newMessage);
+          chatMessageInput.value = '';
+          
+          saveLocalState();
+
+          nextTick(() => {
+            if (chatBottom.value) {
+              chatBottom.value.scrollIntoView({ behavior: 'smooth' });
+            }
+          });
+        };
+
+        const sendCommentInTab = () => {
+          if (!currentViewingPost.value || !chatMessageInput.value.trim()) return;
+          
+          const targetPostId = currentViewingPost.value.id;
+          const newMessage = {
+            userName: user.value.displayName,
+            message: chatMessageInput.value.trim(),
+            createdAt: new Date()
+          };
+
+          if (!chats.value[targetPostId]) {
+            chats.value[targetPostId] = [];
+          }
+
+          chats.value[targetPostId].push(newMessage);
+          chatMessageInput.value = '';
+          
+          saveLocalState();
+        };
+
+        const copyBatonLink = () => {
+          const tempInput = document.createElement("input");
+          tempInput.value = window.location.href;
+          document.body.appendChild(tempInput);
+          tempInput.select();
+          document.execCommand('copy');
+          document.body.removeChild(tempInput);
+          showToast("共有バトンリンクをコピーしました！🔗");
+        };
+
+        const copyCode = (text) => {
+          const tempInput = document.createElement("input");
+          tempInput.value = text;
+          document.body.appendChild(tempInput);
+          tempInput.select();
+          document.execCommand('copy');
+          document.body.removeChild(tempInput);
+          showToast(`📋 コピーしました: ${text}`);
+        };
+
+        // ============================================================================
+        // PERSONAL DIRECT MESSAGES (DM) FLOW ACTIONS
+        // ============================================================================
+        const openUserProfile = (post) => {
+          // Prevent popping up on own post
+          if (post.userId === user.value.uid) {
+            isProfileOpen.value = true;
+            return;
+          }
+          selectedProfileUser.value = {
+            uid: post.userId,
+            displayName: post.userName,
+            photoURL: post.userAvatar
+          };
+        };
+
+        const getDmRoomId = (uid1, uid2) => {
+          return [uid1, uid2].sort().join('_room_');
+        };
+
+        const startDmWithNpc = (npc) => {
+          const roomId = getDmRoomId(user.value.uid, npc.uid);
+          let existingRoom = directMessages.value.find(r => r.id === roomId);
+
+          if (!existingRoom) {
+            existingRoom = {
+              id: roomId,
+              userA: { uid: user.value.uid, displayName: user.value.displayName, photoURL: user.value.photoURL },
+              userB: { uid: npc.uid, displayName: npc.displayName, photoURL: npc.photoURL },
+              messages: []
+            };
+            directMessages.value.push(existingRoom);
+            saveLocalState();
+          }
+
+          openDmRoom(existingRoom);
+        };
+
+        const startDmFromProfile = (targetUser) => {
+          selectedProfileUser.value = null;
+          startDmWithNpc(targetUser);
+        };
+
+        const openDmRoom = (room) => {
+          activeDmRoom.value = room;
+          nextTick(() => {
+            if (dmBottom.value) {
+              dmBottom.value.scrollIntoView({ behavior: 'smooth' });
+            }
+          });
+        };
+
+        const sendDm = () => {
+          if (!dmMessageInput.value.trim() || !activeDmRoom.value) return;
+
+          const newMessage = {
+            id: 'msg_' + Date.now(),
+            senderId: user.value.uid,
+            senderName: user.value.displayName,
+            message: dmMessageInput.value.trim(),
+            createdAt: new Date()
+          };
+
+          activeDmRoom.value.messages.push(newMessage);
+          const currentRoomId = activeDmRoom.value.id;
+          const partner = getDmPartner(activeDmRoom.value);
+
+          dmMessageInput.value = '';
+          saveLocalState();
+
+          nextTick(() => {
+            if (dmBottom.value) {
+              dmBottom.value.scrollIntoView({ behavior: 'smooth' });
+            }
+          });
+
+          // Simulate NPC reply
+          if (partner.uid.startsWith('user_')) {
+            setTimeout(() => {
+              const replies = [
+                "メッセージありがとうございます！バトンいつも楽しみにしています😊",
+                "今日の投稿すごく素敵でした！また次の動画もお待ちしてますね！🎹",
+                "招待コード使ってくれて嬉しいです。これからも楽しくて健全な日常バトンを共有しましょう☕",
+                "アコギやピアノなど、音楽練習動画をあげるといつも癒されます♪",
+                "返信遅れました！今日の珈琲バトンはもう提出しましたか？✨"
+              ];
+              const randomReply = replies[Math.floor(Math.random() * replies.length)];
+
+              const npcReply = {
+                id: 'msg_npc_' + Date.now(),
+                senderId: partner.uid,
+                senderName: partner.displayName,
+                message: randomReply,
+                createdAt: new Date()
+              };
+
+              const targetRoom = directMessages.value.find(r => r.id === currentRoomId);
+              if (targetRoom) {
+                targetRoom.messages.push(npcReply);
+                saveLocalState();
+                
+                nextTick(() => {
+                  if (activeDmRoom.value && activeDmRoom.value.id === currentRoomId && dmBottom.value) {
+                    dmBottom.value.scrollIntoView({ behavior: 'smooth' });
+                  }
+                });
+              }
+            }, 1500);
+          }
+        };
+
+        const getDmPartner = (room) => {
+          if (!user.value || !room) return {};
+          return room.userA.uid === user.value.uid ? room.userB : room.userA;
+        };
+
+        // Utility date formatters
+        const formatTime = (dateObj) => {
+          if (!dateObj) return '';
+          const d = new Date(dateObj);
+          return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+        };
+
+        const getCategoryName = (cId) => {
+          const found = communities.value.find(c => c.id === cId);
+          return found ? found.name : 'カテゴリ';
+        };
+
+        return {
+          user,
+          authLoading,
+          isSignUp,
+          authError,
+          loginEmail,
+          loginPassword,
+          loginName,
+          userStreak,
+          showStreakModal,
+          streakEarned,
+          notification,
+          communities,
+          posts,
+          joinedCommunities,
+          activeTab,
+          chatSubTab,
+          activeCommunityIdx,
+          activePostIdxMap,
+          hasPostedStatus,
+          openedChatPostId,
+          chatMessageInput,
+          chats,
+          likedPosts,
+          isProfileOpen,
+          myUploadedVideos,
+          avatarSeed,
+          selectedProfileUser,
+          newCommName,
+          newCommDesc,
+          inviteCodeInput,
+          quickInviteCode,
+          uploadPreview,
+          uploadPreviewType,
+          uploadTargetCommunityId,
+          uploadCaption,
+          actualUploadFileBase64,
+          directMessages,
+          activeDmRoom,
+          dmMessageInput,
+          npcUsers,
+          verticalContainer,
+          horizontalRefs,
+          imgFileInput,
+          vidFileInput,
+          chatBottom,
+          dmBottom,
+          currentCategory,
+          activePosts,
+          currentPostIdx,
+          hasPostedAnywhereToday,
+          currentViewingPost,
+          activeBatonCount,
+          showStreakToast,
+          getCategoryPosts,
+          handleVerticalScroll,
+          handleHorizontalScroll,
+          scrollToCategory,
+          scrollToSlide,
+          createNewCommunity,
+          joinCommunityByCode,
+          submitQuickInvite,
+          saveProfileSettings,
+          regenerateAvatar,
+          triggerUploadSelector,
+          triggerUploadForCommunity,
+          handleFileSelected,
+          clearUploadPreview,
+          commitBatonUpload,
+          handleAuthSubmit,
+          handleMockGoogleSignIn,
+          handleSignOut,
+          toggleLike,
+          openComments,
+          sendComment,
+          sendCommentInTab,
+          copyBatonLink,
+          copyCode,
+          openUserProfile,
+          startDmWithNpc,
+          startDmFromProfile,
+          openDmRoom,
+          sendDm,
+          getDmPartner,
+          formatTime,
+          getCategoryName
+        };
+      }
+    }).mount('#app');
+  </script>
+</body>
+</html>
